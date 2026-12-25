@@ -18,6 +18,7 @@ repositories {
 }
 
 dependencies {
+    implementation 'com.formdev:flatlaf:3.4.1'
     implementation fileTree(dir: 'lib', include: ['*.jar'])
     implementation 'com.google.guava:guava:28.2-jre'
     implementation 'org.slf4j:slf4j-api:1.7.30'

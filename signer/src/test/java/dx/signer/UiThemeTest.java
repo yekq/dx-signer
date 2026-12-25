@@ -14,6 +14,18 @@ public final class UiThemeTest {
     }
 
     public static void main(String[] args) throws Exception {
+        JSONObject previous = new JSONObject()
+                .put("background", "#EDF2F4").put("surface", "#FFFFFF")
+                .put("foreground", "#1D2B33").put("muted", "#5C6A70")
+                .put("accent", "#087E8B").put("selection", "#DCEDEF")
+                .put("success", "#247A55").put("failure", "#B2463C").put("border", "#C7D3D8");
+        UiTheme.apply(previous);
+        assertColor("Signer.accent", new Color(0x5446D9));
+        previous.put("muted", "#222222");
+        UiTheme.apply(previous);
+        assertColor("Signer.accent", new Color(0x087E8B));
+        assertColor("Signer.muted", new Color(0x222222));
+
         Path stateFile = Files.createTempFile("dx-signer-theme-", ".json");
         JSONObject settings = new JSONObject()
                 .put("theme", new JSONObject()
@@ -27,7 +39,7 @@ public final class UiThemeTest {
         WindowStateStore state = new WindowStateStore(stateFile);
         UiTheme.apply(state.themeSettings());
         assertColor("Signer.accent", new Color(0x123456));
-        assertColor("Signer.background", new Color(0xEDF2F4));
+        assertColor("Signer.background", new Color(0xF3F6FA));
         Object projectColors = UIManager.get("Signer.projectColors");
         if (!(projectColors instanceof java.util.Map)
                 || !new Color(0xAB5432).equals(((java.util.Map<?, ?>) projectColors).get("测试项目"))) {

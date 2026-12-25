@@ -5,6 +5,10 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.Window;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -50,6 +54,8 @@ import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableRowSorter;
 
+import static dx.signer.SignerStyle.*;
+
 /**
  * create by yekangqi
  * <hr>
@@ -67,6 +73,17 @@ public final class FileChooserDialog extends JDialog {
     private final FileTableModel tableModel = new FileTableModel(fileSystemView);
     private final JTable fileTable = new JTable(tableModel) {
         @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            if (getRowCount() == 0) {
+                String text = "当前目录没有符合条件的文件";
+                graphics.setColor(color("muted"));
+                int width = graphics.getFontMetrics().stringWidth(text);
+                graphics.drawString(text, Math.max(12, (getWidth() - width) / 2), Math.max(32, getHeight() / 2));
+            }
+        }
+
+        @Override
         public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
             Component component = super.prepareRenderer(renderer, row, column);
             if (isRowSelected(row)) {
@@ -77,20 +94,23 @@ public final class FileChooserDialog extends JDialog {
                 component.setForeground(isInSigningHistory(row)
                         ? disabledColor == null ? Color.GRAY : disabledColor
                         : getForeground());
-                Color accent = UIManager.getColor("Signer.accent");
                 boolean recent = isRecentUnencryptedApk(row);
                 component.setBackground(recent
-                        ? blend(getBackground(), accent == null ? new Color(240, 176, 43) : accent)
+                        ? blend(getBackground(), new Color(0xFFCF65))
                         : getBackground());
                 if (convertColumnIndexToModel(column) == NAME_COLUMN && recent
                         && component instanceof JLabel) {
-                    ((JLabel) component).setToolTipText("该目录最近新增的未加固 APK");
+                    JLabel name = (JLabel) component;
+                    name.setIcon(icon(Symbol.BOX, new Color(0xB16D05)));
+                    name.setText(name.getText() + "    ·    最新未加固");
+                    name.setToolTipText("该目录最近新增的未加固 APK");
                 }
             }
             return component;
         }
     };
     private final JTextField addressField = new JTextField();
+    private final JLabel entryCount = label("", 13, false, "muted");
     private final JCheckBox hideHistoryApksCheckBox = new JCheckBox("隐藏签名历史中的 APK", true);
     private final JCheckBox hideCustomFilesCheckBox = new JCheckBox("隐藏自定义文件", true);
     private final JButton selectButton = new JButton("选择");
@@ -135,42 +155,61 @@ public final class FileChooserDialog extends JDialog {
 
     private void initializeUi(String filterDescription) {
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setLayout(new BorderLayout(8, 8));
-        ((JPanel) getContentPane()).setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        JPanel header = new JPanel(new BorderLayout(0, 8));
-        header.add(createAddressBar(), BorderLayout.NORTH);
-        JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        setLayout(new BorderLayout());
+        String title = choosingApk ? "选择安装包" : acceptedExtensions.contains(".txt")
+                ? "选择渠道清单" : "选择密钥库";
+        setTitle(title);
+        add(header(title, choosingApk ? Symbol.BOX : Symbol.FOLDER, entryCount), BorderLayout.NORTH);
+        JPanel body = panel(new BorderLayout(0, 14));
+        body.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        body.add(createAddressBar(), BorderLayout.NORTH);
+        JPanel files = card(new BorderLayout(0, 10));
+        files.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        JPanel filters = panel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         if (choosingApk) {
+            hideHistoryApksCheckBox.setOpaque(false);
             hideHistoryApksCheckBox.addActionListener(event -> refreshDirectory());
             filters.add(hideHistoryApksCheckBox);
         }
+        hideCustomFilesCheckBox.setOpaque(false);
         hideCustomFilesCheckBox.setToolTipText("取消勾选后显示已手动隐藏的文件，可右键取消隐藏");
         hideCustomFilesCheckBox.addActionListener(event -> refreshDirectory());
         filters.add(hideCustomFilesCheckBox);
-        header.add(filters, BorderLayout.SOUTH);
-        add(header, BorderLayout.NORTH);
+        files.add(filters, BorderLayout.NORTH);
         configureTable();
-        add(new JScrollPane(fileTable), BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(fileTable);
+        scroll.setBorder(null);
+        scroll.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                fitNameColumn();
+            }
+        });
+        files.add(scroll, BorderLayout.CENTER);
+        body.add(files, BorderLayout.CENTER);
+        add(body, BorderLayout.CENTER);
         add(createFooter(filterDescription), BorderLayout.SOUTH);
+        getRootPane().registerKeyboardAction(event -> dispose(),
+                javax.swing.KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
 
-        Dimension screen = getToolkit().getScreenSize();
-        setPreferredSize(new Dimension(screen.width * 3 / 4, screen.height * 3 / 4));
+        Rectangle screen = WindowStateStore.usableBounds(getGraphicsConfiguration());
+        setMinimumSize(new Dimension(Math.min(screen.width, 540), Math.min(screen.height, 380)));
+        setPreferredSize(new Dimension(Math.min(1240, screen.width * 3 / 4), Math.min(840, screen.height * 3 / 4)));
         pack();
         setLocationRelativeTo(getOwner());
     }
 
     private JPanel createAddressBar() {
-        JButton upButton = createToolbarButton(
-                UIManager.getIcon("FileChooser.upFolderIcon"), "上级目录", this::navigateUp);
-        JButton homeButton = createToolbarButton(
-                UIManager.getIcon("FileChooser.homeFolderIcon"), "主目录", this::navigateHome);
-        JButton refreshButton = createToolbarButton(
-                UIManager.getIcon("FileChooser.detailsViewIcon"), "刷新", this::refreshDirectory);
+        JButton upButton = createToolbarButton(icon(Symbol.UP), "上级目录", this::navigateUp);
+        JButton homeButton = createToolbarButton(icon(Symbol.HOME), "主目录", this::navigateHome);
+        JButton refreshButton = createToolbarButton(icon(Symbol.REFRESH), "刷新", this::refreshDirectory);
+        addressField.putClientProperty("JTextField.leadingIcon", icon(Symbol.FOLDER));
         addressField.setToolTipText("粘贴文件或目录路径后按 Enter");
         addressField.addActionListener(event -> navigateFromAddress());
 
-        JPanel panel = new JPanel(new BorderLayout(6, 0));
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        JPanel panel = panel(new BorderLayout(8, 0));
+        JPanel buttons = panel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         buttons.add(upButton);
         buttons.add(homeButton);
         buttons.add(refreshButton);
@@ -180,24 +219,35 @@ public final class FileChooserDialog extends JDialog {
     }
 
     private JButton createToolbarButton(Icon icon, String tooltip, Runnable action) {
-        JButton button = icon == null ? new JButton(tooltip) : new JButton(icon);
+        JButton button = new JButton(icon);
+        button.setPreferredSize(new Dimension(38, 36));
+        button.getAccessibleContext().setAccessibleName(tooltip);
         button.setToolTipText(tooltip);
         button.addActionListener(event -> action.run());
         return button;
     }
 
     private JPanel createFooter(String filterDescription) {
-        JLabel filterLabel = new JLabel("文件类型: " + filterDescription);
+        JLabel filterLabel = label("文件类型    " + filterDescription, 13, false, "muted");
+        filterLabel.setToolTipText(filterDescription);
         JButton cancelButton = new JButton("取消");
         cancelButton.addActionListener(event -> dispose());
+        selectButton.setText(choosingApk ? "选择并签名" : "选择文件");
+        primary(selectButton);
+        selectButton.setPreferredSize(new Dimension(124, 40));
+        cancelButton.setPreferredSize(new Dimension(88, 40));
         selectButton.setEnabled(false);
         selectButton.addActionListener(event -> approveSelection());
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        actions.add(selectButton);
+        JPanel actions = panel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         actions.add(cancelButton);
-        JPanel footer = new JPanel(new BorderLayout());
-        footer.add(filterLabel, BorderLayout.WEST);
+        actions.add(selectButton);
+        JPanel footer = new JPanel(new BorderLayout(8, 0));
+        footer.setBackground(color("surface"));
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, color("border")),
+                BorderFactory.createEmptyBorder(12, 22, 12, 14)));
+        footer.add(filterLabel, BorderLayout.CENTER);
         footer.add(actions, BorderLayout.EAST);
         return footer;
     }
@@ -206,7 +256,8 @@ public final class FileChooserDialog extends JDialog {
         fileTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         fileTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         fileTable.setFillsViewportHeight(true);
-        fileTable.setRowHeight(Math.max(fileTable.getRowHeight(), 28));
+        fileTable.setShowVerticalLines(false);
+        fileTable.setRowHeight(Math.max(fileTable.getRowHeight(), 40));
         fileTable.setDefaultRenderer(File.class,
                 new FileNameRenderer(fileSystemView, historyPathKeys));
         fileTable.setDefaultRenderer(Long.class, new FileSizeRenderer());
@@ -361,6 +412,7 @@ public final class FileChooserDialog extends JDialog {
         selectButton.setEnabled(false);
         addressField.setText(directory.getAbsolutePath());
         tableModel.setFiles(visibleFiles);
+        entryCount.setText("共 " + visibleFiles.size() + " 项");
         SwingUtilities.invokeLater(this::fitColumnsToContent);
     }
 
@@ -514,30 +566,37 @@ public final class FileChooserDialog extends JDialog {
         fileTable.scrollRectToVisible(fileTable.getCellRect(viewRow, NAME_COLUMN, true));
     }
 
-    /** Sizes columns from headers and rendered values; horizontal scrolling preserves full content. */
+    private final int[] columnWidths = new int[4];
+
+    /** 仅在目录内容变化后重新测量，拖动窗口时复用测量值并将剩余宽度留给名称。 */
     private void fitColumnsToContent() {
         JTableHeader header = fileTable.getTableHeader();
-        int totalWidth = 0;
-        for (int viewColumn = 0; viewColumn < fileTable.getColumnCount(); viewColumn++) {
-            TableColumn column = fileTable.getColumnModel().getColumn(viewColumn);
+        for (int columnIndex = 0; columnIndex < fileTable.getColumnCount(); columnIndex++) {
+            TableColumn column = fileTable.getColumnModel().getColumn(columnIndex);
             int width = preferredHeaderWidth(header, column);
-            for (int viewRow = 0; viewRow < fileTable.getRowCount(); viewRow++) {
-                TableCellRenderer renderer = fileTable.getCellRenderer(viewRow, viewColumn);
-                Component component = fileTable.prepareRenderer(renderer, viewRow, viewColumn);
+            for (int row = 0; row < fileTable.getRowCount(); row++) {
+                TableCellRenderer renderer = fileTable.getCellRenderer(row, columnIndex);
+                Component component = fileTable.prepareRenderer(renderer, row, columnIndex);
                 width = Math.max(width, component.getPreferredSize().width + CELL_PADDING);
             }
-            column.setPreferredWidth(width);
-            totalWidth += width;
+            columnWidths[column.getModelIndex()] = width;
         }
+        fitNameColumn();
+    }
 
-        if (fileTable.getParent() instanceof JViewport) {
-            int availableWidth = fileTable.getParent().getWidth();
-            if (availableWidth > totalWidth) {
-                TableColumn nameColumn = fileTable.getColumnModel().getColumn(NAME_COLUMN);
-                nameColumn.setPreferredWidth(nameColumn.getPreferredWidth() + availableWidth - totalWidth);
-            }
+    private void fitNameColumn() {
+        if (!(fileTable.getParent() instanceof JViewport) || columnWidths[NAME_COLUMN] == 0) {
+            return;
+        }
+        int extra = Math.max(0, fileTable.getParent().getWidth() - Arrays.stream(columnWidths).sum());
+        for (int index = 0; index < fileTable.getColumnCount(); index++) {
+            TableColumn column = fileTable.getColumnModel().getColumn(index);
+            int width = columnWidths[column.getModelIndex()] + (column.getModelIndex() == NAME_COLUMN ? extra : 0);
+            column.setPreferredWidth(width);
+            column.setWidth(width);
         }
     }
+
     private static int preferredHeaderWidth(JTableHeader header, TableColumn column) {
         TableCellRenderer renderer = column.getHeaderRenderer();
         if (renderer == null) {
@@ -620,7 +679,15 @@ public final class FileChooserDialog extends JDialog {
             File file = (File) value;
             String name = fileSystemView.getSystemDisplayName(file);
             setText(name == null || name.isEmpty() ? file.getName() : name);
-            setIcon(fileSystemView.getSystemIcon(file));
+            setIconTextGap(10);
+            if (file.isDirectory()) {
+                setIcon(icon(Symbol.FOLDER, new Color(0xBA821E)));
+            } else if (file.getName().toLowerCase(Locale.ROOT).endsWith(".apk")
+                    || file.getName().toLowerCase(Locale.ROOT).endsWith(".aab")) {
+                setIcon(icon(Symbol.BOX));
+            } else {
+                setIcon(fileSystemView.getSystemIcon(file));
+            }
             boolean hasSigningHistory = historyPathKeys.contains(
                     SigningHistoryStore.normalizePathKey(file.getAbsolutePath()));
 

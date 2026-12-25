@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import static dx.signer.SignerStyle.*;
+
 /**
  * create by yekangqi
  * <hr>
@@ -54,21 +56,20 @@ final class SigningHistoryProjectFilter extends JPanel {
         setMinimumSize(new Dimension(120, 0));
         Color surface = themeColor("Signer.surface", projectList.getBackground());
         Color foreground = themeColor("Signer.foreground", projectList.getForeground());
-        Color muted = themeColor("Signer.muted", foreground);
-        setBackground(surface);
-        setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1,
-                themeColor("Signer.border", muted)));
-        JLabel title = new JLabel("项目");
-        title.setForeground(muted);
-        title.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-        add(title, BorderLayout.NORTH);
+        setOpaque(false);
+        JPanel groupCard = card(new BorderLayout());
+        groupCard.setBorder(BorderFactory.createEmptyBorder(14, 9, 12, 9));
+        add(groupCard, BorderLayout.CENTER);
+        JLabel title = label("签名项目", 14, true, "foreground");
+        title.setBorder(BorderFactory.createEmptyBorder(0, 10, 12, 10));
+        groupCard.add(title, BorderLayout.NORTH);
 
         projectList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         projectList.setBackground(surface);
         projectList.setForeground(foreground);
         projectList.setSelectionBackground(themeColor("Signer.selection", projectList.getSelectionBackground()));
         projectList.setSelectionForeground(foreground);
-        projectList.setFixedCellHeight(Math.max(36,
+        projectList.setFixedCellHeight(Math.max(42,
                 projectList.getFontMetrics(projectList.getFont()).getHeight() + 16));
         projectList.setCellRenderer(new ProjectGroupRenderer());
         projectList.setToolTipText("");
@@ -83,7 +84,7 @@ final class SigningHistoryProjectFilter extends JPanel {
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(surface);
-        add(scroll, BorderLayout.CENTER);
+        groupCard.add(scroll, BorderLayout.CENTER);
     }
 
     /** 更新分组但不触发切换回调，避免刷新中的临时选中状态影响表格。 */
@@ -157,10 +158,12 @@ final class SigningHistoryProjectFilter extends JPanel {
                 accent = themeColor(group.kind == GroupKind.ALL ? "Signer.accent" : "Signer.muted",
                         list.getForeground());
             }
-            setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 3, 0, 0, accent),
-                    BorderFactory.createEmptyBorder(0, 9, 0, 8)));
-            if (!selected) {
+            setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 6));
+            setIcon(icon(Symbol.DOT, accent));
+            setIconTextGap(6);
+            if (selected) {
+                setForeground(color("accent"));
+            } else {
                 setForeground(group.kind == GroupKind.UNRECORDED
                         ? themeColor("Signer.muted", list.getForeground()) : list.getForeground());
             }

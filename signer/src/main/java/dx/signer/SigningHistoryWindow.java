@@ -23,6 +23,8 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.FlowLayout;
 import java.awt.Rectangle;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -40,6 +42,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import static dx.signer.SignerStyle.*;
+
 /**
  * create by yekangqi
  * <hr>
@@ -53,13 +57,26 @@ final class SigningHistoryWindow extends JDialog {
     private final TableRowSorter<HistoryTableModel> sorter = new TableRowSorter<>(model);
     private final JTable table = new JTable(model) {
         @Override
+        protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            if (getRowCount() == 0) {
+                String text = "尚无签名记录";
+                graphics.setColor(color("muted"));
+                graphics.drawString(text, Math.max(12, (getWidth() - graphics.getFontMetrics().stringWidth(text)) / 2),
+                        Math.max(32, getHeight() / 2));
+            }
+        }
+
+        @Override
         public String getToolTipText(MouseEvent event) {
             int row = rowAtPoint(event.getPoint());
             return row < 0 ? null : model.records.get(convertRowIndexToModel(row)).path();
         }
     };
     private final JScrollPane scrollPane = new JScrollPane(table);
-    private final JLabel summaryLabel = new JLabel();
+    private final JLabel summaryLabel = label("", 14, true, "foreground");
+    private final JLabel successLabel = label("", 14, true, "success");
+    private final JLabel failureLabel = label("", 14, true, "failure");
     private final SigningHistoryProjectFilter projectFilter =
             new SigningHistoryProjectFilter(this::applyProjectFilter);
     private final int[] contentWidths = new int[]{180, 110, 85, 180, 70};
@@ -72,34 +89,37 @@ final class SigningHistoryWindow extends JDialog {
         setMinimumSize(new Dimension(420, 280));
         Color surface = themeColor("Signer.surface", table.getBackground());
         Color foreground = themeColor("Signer.foreground", table.getForeground());
-        Color muted = themeColor("Signer.muted", foreground);
         JPanel content = new JPanel(new BorderLayout());
-        JPanel summary = new JPanel(new BorderLayout());
-        summary.setBackground(surface);
-        summary.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
-        summaryLabel.setForeground(muted);
-        summary.add(summaryLabel, BorderLayout.WEST);
-        content.add(summary, BorderLayout.NORTH);
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, projectFilter, scrollPane);
-        splitPane.setBorder(BorderFactory.createEmptyBorder());
-        splitPane.setDividerSize(5);
+        JPanel counts = panel(new FlowLayout(FlowLayout.RIGHT, 16, 8));
+        successLabel.setIcon(icon(Symbol.CHECK, color("success")));
+        failureLabel.setIcon(icon(Symbol.FAIL, color("failure")));
+        counts.add(successLabel);
+        counts.add(failureLabel);
+        content.add(header("签名历史", Symbol.HISTORY, counts), BorderLayout.NORTH);
+        JPanel results = card(new BorderLayout(0, 12));
+        results.setBorder(BorderFactory.createEmptyBorder(15, 14, 12, 14));
+        summaryLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        results.add(summaryLabel, BorderLayout.NORTH);
+        scrollPane.setBorder(null);
+        results.add(scrollPane, BorderLayout.CENTER);
+        results.setMinimumSize(new Dimension(208, 0));
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, projectFilter, results);
+        splitPane.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        splitPane.setDividerSize(12);
         splitPane.setResizeWeight(0);
-        splitPane.setDividerLocation(170);
+        splitPane.setDividerLocation(188);
         projectFilter.setMinimumSize(new Dimension(120, 0));
-        scrollPane.setMinimumSize(new Dimension(220, 0));
         content.add(splitPane, BorderLayout.CENTER);
         setContentPane(content);
-        table.setBackground(themeColor("Signer.background", table.getBackground()));
+        table.setBackground(surface);
         table.setForeground(foreground);
-        scrollPane.getViewport().setBackground(table.getBackground());
+        scrollPane.getViewport().setBackground(surface);
         table.setFillsViewportHeight(true);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setShowVerticalLines(false);
-        table.setGridColor(blend(table.getBackground(), foreground, 0.1f));
-        table.setRowHeight(Math.max(30, table.getFontMetrics(table.getFont()).getHeight() + 12));
-        table.getTableHeader().setBackground(surface);
-        table.getTableHeader().setForeground(foreground);
-        table.getTableHeader().setPreferredSize(new Dimension(0, 34));
+        table.setGridColor(color("background"));
+        table.setRowHeight(Math.max(42, table.getFontMetrics(table.getFont()).getHeight() + 12));
+        table.getTableHeader().setPreferredSize(new Dimension(0, 38));
         table.getTableHeader().setReorderingAllowed(false);
         table.setDefaultRenderer(String.class, new HistoryCellRenderer());
         table.setDefaultRenderer(Date.class, new HistoryCellRenderer());
@@ -156,9 +176,10 @@ final class SigningHistoryWindow extends JDialog {
                 successful++;
             }
         }
-        summaryLabel.setText(projectFilter.selectedGroupLabel() + "  ·  共 " + total
-                + " 条记录  ·  成功 " + successful + "  ·  失败 " + (total - successful));
+        summaryLabel.setText(projectFilter.selectedGroupLabel() + "   ·   " + total + " 条记录");
         summaryLabel.setToolTipText(summaryLabel.getText());
+        successLabel.setText("成功  " + successful);
+        failureLabel.setText("失败  " + (total - successful));
         measureColumnWidths();
         applyColumnWidths();
     }
@@ -194,13 +215,6 @@ final class SigningHistoryWindow extends JDialog {
     private static Color themeColor(String key, Color fallback) {
         Color color = UIManager.getColor(key);
         return color == null ? fallback : color;
-    }
-
-    private static Color blend(Color base, Color tint, float amount) {
-        return new Color(
-                Math.round(base.getRed() * (1 - amount) + tint.getRed() * amount),
-                Math.round(base.getGreen() * (1 - amount) + tint.getGreen() * amount),
-                Math.round(base.getBlue() * (1 - amount) + tint.getBlue() * amount));
     }
 
     static Map<String, Color> createProjectColors(List<SigningHistoryStore.Record> records,
@@ -259,24 +273,14 @@ final class SigningHistoryWindow extends JDialog {
             Color base = source.getBackground();
             Color accent = project.isEmpty() ? themeColor("Signer.muted", source.getForeground())
                     : projectColors.get(project);
-            if (!selected) {
-                setBackground(project.isEmpty() ? base : blend(base, accent, 0.12f));
-                if (viewColumn == 1 && !project.isEmpty()) {
-                    setForeground(accent);
-                } else if (viewColumn == 4) {
-                    setForeground(themeColor(record.successful() ? "Signer.success" : "Signer.failure",
-                            source.getForeground()));
-                } else {
-                    setForeground(source.getForeground());
-                }
-            }
-            setFont(source.getFont().deriveFont(viewColumn == 1 || viewColumn == 4
-                    ? Font.BOLD : Font.PLAIN));
-            setBorder(viewColumn == 0
-                    ? BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 4, 0, 0, accent),
-                    BorderFactory.createEmptyBorder(0, 8, 0, 8))
-                    : BorderFactory.createEmptyBorder(0, 8, 0, 8));
+            Color status = color(record.successful() ? "success" : "failure");
+            setBackground(selected ? source.getSelectionBackground() : base);
+            setForeground(selected ? source.getSelectionForeground()
+                    : viewColumn == 4 ? status : viewColumn == 3 ? color("muted") : source.getForeground());
+            setIcon(viewColumn == 1 ? icon(Symbol.DOT, accent) : viewColumn == 4
+                    ? icon(record.successful() ? Symbol.CHECK : Symbol.FAIL, status) : null);
+            setFont(source.getFont().deriveFont(viewColumn == 4 ? Font.BOLD : Font.PLAIN));
+            setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 8));
             return this;
         }
     }

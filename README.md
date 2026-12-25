@@ -51,33 +51,34 @@ java -jar dx-signer.jar
 
 界面默认选择“自动”，读取所选 APK 内的包名并匹配项目。有多个匹配、无匹配或包名为空时，
 需要在下拉框手动选择项目；AAB 使用手动选择。手动指定项目时以该项目的证书配置为准。
-选择 APK 后继续原有自动开始签名的流程。
+选择安装包后自动开始签名。密钥库、证书别名、密码和 V1 至 V4 签名方案集中在主窗口的「签名配置」中。更改配置后可点击「开始签名」再次执行。
 
 历史记录以右侧独立列表窗口显示，可以通过主界面“签名历史”按钮重新打开。
 两扇窗口的位置与尺寸分别保存在 JAR 同目录的 `window-state.json`，
 历史数据仍保存在 `signing-history.json`。
 输入 APK 选择器默认隐藏签名历史中记录的原 APK 和输出 APK，取消勾选后可查看全部；
 失败记录中的原 APK 也会隐藏，旧版历史未保存输出路径，无法补查当时生成的输出文件。
-当前目录最新的未加固 APK 会高亮显示。历史列表会按原文件名显示签名类型，
+当前目录最新的未加固 APK 带有浅黄色底和文字标识。历史列表会按原文件名显示签名类型，
 并用颜色区分不同项目。旧历史没有项目名时显示为“未记录”。
 
 可修改 `window-state.json` 的 `theme` 对象调整 GUI 颜色，重启后生效。
 颜色采用 `#RRGGBB` 格式；缺失或无效的颜色值会使用默认值。
+旧版自动写入的九个颜色值全部等于旧默认值时，界面使用新版默认配色，保留项目颜色。只要其中一项自定义，就按原配置读取。
 
 ```json
 {
   "main": {"x": 0, "y": 0, "width": 900, "height": 700},
   "history": {"x": 908, "y": 0, "width": 900, "height": 700},
   "theme": {
-    "background": "#EDF2F4",
+    "background": "#F3F6FA",
     "surface": "#FFFFFF",
-    "foreground": "#1D2B33",
-    "muted": "#5C6A70",
-    "accent": "#087E8B",
-    "selection": "#DCEDEF",
-    "success": "#247A55",
-    "failure": "#B2463C",
-    "border": "#C7D3D8",
+    "foreground": "#18283E",
+    "muted": "#5C6C84",
+    "accent": "#5446D9",
+    "selection": "#EDEBFF",
+    "success": "#087C61",
+    "failure": "#C3384D",
+    "border": "#DCE3EE",
     "projectColors": {"示例项目": "#B05A37"}
   }
 }

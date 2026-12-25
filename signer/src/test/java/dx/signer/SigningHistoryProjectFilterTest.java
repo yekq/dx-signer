@@ -3,8 +3,9 @@ package dx.signer;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.SwingUtilities;
-import javax.swing.border.CompoundBorder;
-import javax.swing.border.MatteBorder;
+import javax.swing.Icon;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -139,8 +140,15 @@ public final class SigningHistoryProjectFilterTest {
     private static void assertProjectColor(JList<?> list, Color expected) {
         Component rendered = ((JList) list).getCellRenderer().getListCellRendererComponent(
                 list, list.getSelectedValue(), list.getSelectedIndex(), false, false);
-        CompoundBorder border = (CompoundBorder) ((JLabel) rendered).getBorder();
-        assertEquals(expected, ((MatteBorder) border.getOutsideBorder()).getMatteColor());
+        Icon marker = ((JLabel) rendered).getIcon();
+        BufferedImage image = new BufferedImage(marker.getIconWidth(), marker.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            marker.paintIcon(rendered, graphics, 0, 0);
+        } finally {
+            graphics.dispose();
+        }
+        assertEquals(expected, new Color(image.getRGB(image.getWidth() / 2, image.getHeight() / 2), true));
     }
 
     private static void assertMatching(SigningHistoryProjectFilter filter,

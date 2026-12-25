@@ -23,13 +23,10 @@ import com.intellij.uiDesigner.core.GridLayoutManager;
 import org.slf4j.impl.SimpleLogger;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
-import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.Image;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowFocusListener;
@@ -50,8 +47,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import javax.swing.BorderFactory;
-import javax.swing.Icon;
-import javax.swing.ImageIcon;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -68,11 +65,12 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
-import javax.swing.UIManager;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
-import javax.swing.plaf.FontUIResource;
 import javax.swing.text.DefaultCaret;
+
+import static dx.signer.SignerStyle.*;
 
 import dx.channel.ApkSigns;
 import dx.channel.SigningOptions;
@@ -150,7 +148,7 @@ public final class UX {
     private static void showMainWindow() {
         java.awt.Rectangle screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
                 .getMaximumWindowBounds();
-        mainWindowWidth = Math.max(480, screen.width / 2);
+        mainWindowWidth = Math.max(520, (screen.width - 8) / 2);
         mainWindowHeight = screen.height * 9 / 10;
         initialChooserShown = false;
 
@@ -163,7 +161,9 @@ public final class UX {
             UiTheme.apply(null);
         }
         UX ux = new UX();
-        JFrame frame = new JFrame("Apk签名&多渠道工具:" + applicationRoot);
+        JFrame frame = new JFrame("应用签名" + (applicationRoot.isEmpty() ? "" : " · " + applicationRoot));
+        frame.setIconImages(Arrays.asList(iconImage(16), iconImage(32), iconImage(48), iconImage(128)));
+        frame.setMinimumSize(new Dimension(500, 420));
         frame.setContentPane(ux.createMainContent());
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setSize(mainWindowWidth, mainWindowHeight);
@@ -196,6 +196,7 @@ public final class UX {
     }
 
     public UX() {
+        loggingTA.setText("选择安装包后将自动开始签名。更改配置后，可点击「开始签名」重新执行。");
         configureKeyAliasSelector();
         initializeSigningHistory();
         configureProjectSelector();
@@ -206,38 +207,201 @@ public final class UX {
         applyReadOnlyState();
     }
 
-    /** 项目选择区独立于设计器布局，避免重新生成表单时覆盖业务监听器。 */
+    /** 复用设计器绑定的表单控件，固定主操作，窗口较矮时只滚动表单区。 */
     private JPanel createMainContent() {
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        toolbar.setBorder(BorderFactory.createEmptyBorder(8, 10, 4, 10));
-        toolbar.add(new JLabel("签名项目"));
-        toolbar.add(projectSelector);
-        JButton historyButton = new JButton("签名历史");
-        historyButton.addActionListener(event -> {
+        JButton history = new JButton("签名历史", icon(Symbol.HISTORY));
+        history.setIconTextGap(7);
+        history.addActionListener(event -> {
             if (historyWindow != null) {
                 historyWindow.showHistory();
             }
         });
-        toolbar.add(historyButton);
-        JPanel header = new JPanel(new BorderLayout());
-        header.add(toolbar, BorderLayout.NORTH);
-        projectStatus.setBorder(BorderFactory.createEmptyBorder(2, 14, 8, 14));
-        projectStatus.setForeground(UIManager.getColor("Signer.muted"));
-        header.add(projectStatus, BorderLayout.SOUTH);
-        JPanel content = new JPanel(new BorderLayout());
-        content.add(header, BorderLayout.NORTH);
-        JScrollPane formScrollPane = new JScrollPane(topPanel);
-        formScrollPane.setBorder(null);
-        formScrollPane.getVerticalScrollBar().setUnitIncrement(24);
-        content.add(formScrollPane, BorderLayout.CENTER);
-        Color accent = UIManager.getColor("Signer.accent");
-        if (accent != null) {
-            signBtn.setBackground(accent);
-            int brightness = accent.getRed() * 299 + accent.getGreen() * 587 + accent.getBlue() * 114;
-            signBtn.setForeground(brightness < 150000 ? Color.WHITE : Color.BLACK);
-            signBtn.setOpaque(true);
+        topPanel.removeAll();
+        topPanel.setLayout(new BorderLayout());
+        topPanel.setBorder(null);
+        topPanel.add(header("应用签名", Symbol.PEN, history), BorderLayout.NORTH);
+
+        JPanel forms = panel(null);
+        forms.setLayout(new BoxLayout(forms, BoxLayout.Y_AXIS));
+        forms.add(packageCard());
+        forms.add(Box.createVerticalStrut(14));
+        forms.add(certificateCard());
+        JPanel body = new JPanel(new BorderLayout(0, 14)) {
+            @Override
+            public Dimension getPreferredSize() {
+                // 文件路径和项目名再长也不应将右侧按钮挤出视口。
+                return new Dimension(0, super.getPreferredSize().height);
+            }
+        };
+        body.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        body.add(forms, BorderLayout.NORTH);
+        body.add(logCard(), BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(body, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getViewport().setBackground(color("background"));
+        scroll.setBorder(null);
+        scroll.getVerticalScrollBar().setUnitIncrement(28);
+        topPanel.add(scroll, BorderLayout.CENTER);
+        topPanel.add(actions(), BorderLayout.SOUTH);
+        return topPanel;
+    }
+
+    private JPanel packageCard() {
+        JPanel box = card(new BorderLayout(0, 12));
+        box.add(section("安装包", Symbol.BOX), BorderLayout.NORTH);
+        JPanel fields = panel(new GridLayout(0, 1, 0, 10));
+        projectStatus.setForeground(color("muted"));
+        projectStatus.setFont(projectStatus.getFont().deriveFont(13f));
+        projectStatus.setToolTipText(projectStatus.getText());
+        projectStatus.addPropertyChangeListener("text", event -> projectStatus.setToolTipText(projectStatus.getText()));
+        projectSelector.setPreferredSize(new Dimension(188, 36));
+        projectSelector.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(javax.swing.JList<?> list, Object value,
+                                                            int index, boolean selected, boolean focus) {
+                return super.getListCellRendererComponent(list, AUTO_PROJECT.equals(value)
+                        ? "自动匹配" : value, index, selected, focus);
+            }
+        });
+        JPanel project = panel(new BorderLayout(12, 0));
+        project.add(projectSelector, BorderLayout.WEST);
+        project.add(projectStatus, BorderLayout.CENTER);
+        fields.add(field("签名项目", project, null));
+        inPathTF.putClientProperty("JTextField.placeholderText", "选择 APK 或 AAB 文件");
+        outPathTF.putClientProperty("JTextField.placeholderText", "选择安装包后自动填入输出路径");
+        channelPathTF.putClientProperty("JTextField.placeholderText", "可选，选择 TXT 文件生成多渠道包");
+        inBtn.setText("选择安装包");
+        channelBtn.setText("选择清单");
+        fields.add(field("输入文件", inPathTF, inBtn));
+        fields.add(field("输出路径", outPathTF, null));
+        fields.add(field("渠道清单", channelPathTF, channelBtn));
+        box.add(fields, BorderLayout.CENTER);
+        return box;
+    }
+
+    private JPanel certificateCard() {
+        JPanel box = card(new BorderLayout(0, 12));
+        JPanel heading = panel(new BorderLayout());
+        heading.add(section("签名配置", Symbol.KEY), BorderLayout.WEST);
+        savePwCheckBox.setOpaque(false);
+        heading.add(savePwCheckBox, BorderLayout.EAST);
+        box.add(heading, BorderLayout.NORTH);
+
+        JPanel fields = panel(new BorderLayout(0, 10));
+        ksPathTF.putClientProperty("JTextField.placeholderText", "选择 KeyStore 文件");
+        ksBtn.setText("选择密钥库");
+        fields.add(field("密钥库", ksPathTF, ksBtn), BorderLayout.NORTH);
+        JPanel keys = panel(new GridLayout(1, 3, 12, 0));
+        ksPassPF.putClientProperty("JTextField.placeholderText", "输入密钥库密码");
+        keyPassPF.putClientProperty("JTextField.placeholderText", "默认同密钥库密码");
+        keyAliasCB.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(javax.swing.JList<?> list, Object value,
+                                                            int index, boolean selected, boolean focus) {
+                return super.getListCellRendererComponent(list, AUTO_KEY_ALIAS.equals(value)
+                        ? "自动选择" : value, index, selected, focus);
+            }
+        });
+        keys.add(credential("密钥库密码", ksPassPF));
+        keys.add(credential("证书别名", keyAliasCB));
+        keys.add(credential("证书密码", keyPassPF));
+        fields.add(keys, BorderLayout.CENTER);
+
+        JPanel schemes = panel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        JCheckBox[] options = {v1SigningEnabledCheckBox, v2SigningEnabledCheckBox,
+                v3SigningEnabledCheckBox, v4SigningEnabledCheckBox};
+        for (int i = 0; i < options.length; i++) {
+            JCheckBox option = options[i];
+            option.setText("V" + (i + 1));
+            option.setOpaque(false);
+            schemes.add(option);
+            schemes.add(Box.createHorizontalStrut(16));
         }
-        return content;
+        v1SigningEnabledCheckBox.setToolTipText("AAB 需保留 V1，并关闭 V3 和 V4");
+        v2SigningEnabledCheckBox.setToolTipText("多渠道打包需要启用 V2");
+        JPanel row = field("签名方案", schemes, null);
+        row.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, color("border")),
+                BorderFactory.createEmptyBorder(9, 0, 0, 0)));
+        fields.add(row, BorderLayout.SOUTH);
+        box.add(fields, BorderLayout.CENTER);
+        return box;
+    }
+
+    private static JLabel section(String text, Symbol symbol) {
+        JLabel title = label(text, 16, true, "foreground");
+        title.setIcon(icon(symbol));
+        title.setIconTextGap(9);
+        return title;
+    }
+
+    private static JPanel field(String title, JComponent editor, JButton browse) {
+        JPanel row = panel(new BorderLayout(12, 0));
+        JLabel name = label(title, 14, false, "foreground");
+        name.setLabelFor(editor);
+        name.setPreferredSize(new Dimension(68, name.getPreferredSize().height));
+        row.add(name, BorderLayout.WEST);
+        row.add(editor, BorderLayout.CENTER);
+        if (browse != null) {
+            browse.setIcon(icon(Symbol.FOLDER));
+            browse.setIconTextGap(6);
+            browse.setMargin(new Insets(5, 9, 5, 9));
+            Dimension size = browse.getPreferredSize();
+            int width = Math.max(size.width, browse.getFontMetrics(browse.getFont()).stringWidth("选择安装包")
+                    + browse.getIcon().getIconWidth() + browse.getIconTextGap() + 42);
+            browse.setPreferredSize(new Dimension(width, Math.max(38, size.height)));
+            row.add(browse, BorderLayout.EAST);
+        }
+        return row;
+    }
+
+    private static JPanel credential(String title, JComponent editor) {
+        JPanel field = panel(new BorderLayout(0, 6));
+        JLabel name = label(title, 13, false, "muted");
+        name.setLabelFor(editor);
+        field.add(name, BorderLayout.NORTH);
+        field.add(editor, BorderLayout.CENTER);
+        return field;
+    }
+
+    private JPanel logCard() {
+        JPanel box = card(new BorderLayout(0, 10));
+        box.add(section("运行日志", Symbol.LOG), BorderLayout.NORTH);
+        loggingTA.setForeground(color("muted"));
+        loggingTA.setFont(loggingTA.getFont().deriveFont(13f));
+        JScrollPane log = new JScrollPane(loggingTA);
+        log.setBorder(null);
+        log.setPreferredSize(new Dimension(0, 76));
+        box.add(log, BorderLayout.CENTER);
+        return box;
+    }
+
+    private JPanel actions() {
+        JPanel bar = panel(new BorderLayout(12, 0));
+        bar.setOpaque(true);
+        bar.setBackground(color("surface"));
+        bar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, color("border")),
+                BorderFactory.createEmptyBorder(12, 22, 12, 22)));
+        JLabel status = label("就绪", 14, false, "muted");
+        status.setIcon(icon(Symbol.DOT, color("success")));
+        progressBar1.setString("就绪");
+        progressBar1.setStringPainted(false);
+        progressBar1.setPreferredSize(new Dimension(0, 4));
+        progressBar1.addPropertyChangeListener("string", event -> {
+            status.setText(progressBar1.getString());
+            status.setIcon(icon(Symbol.DOT, color(signingBusy ? "accent" : "success")));
+        });
+        JPanel progress = panel(new BorderLayout(0, 3));
+        progress.add(status, BorderLayout.CENTER);
+        progress.add(progressBar1, BorderLayout.SOUTH);
+        bar.add(progress, BorderLayout.CENTER);
+        signBtn.setText("开始签名");
+        primary(signBtn);
+        signBtn.setIcon(icon(Symbol.PEN, signBtn.getForeground()));
+        signBtn.setPreferredSize(new Dimension(150, 42));
+        bar.add(signBtn, BorderLayout.EAST);
+        return bar;
     }
 
     private void configureProjectSelector() {
@@ -608,8 +772,7 @@ public final class UX {
         signBtn.setEnabled(!signing);
         applyReadOnlyState();
         progressBar1.setIndeterminate(signing);
-        progressBar1.setString(signing ? "签名中..." : idleText);
-        progressBar1.setStringPainted(true);
+        progressBar1.setString(signing ? "正在签名…" : idleText);
     }
 
     private void initializeSigningHistory() {
@@ -710,7 +873,8 @@ public final class UX {
             inPathTF.setText(project.getIn());
             outPathTF.setText(project.getOut());
         }
-        projectStatus.setText("当前项目：" + project.getProjectName() + "  包名：" + project.getApplicationPackageName());
+        projectStatus.setText((readOnly ? "只读项目  ·  " : "") + project.getProjectName()
+                + "  ·  " + project.getApplicationPackageName());
         applyReadOnlyState();
     }
 
@@ -1053,54 +1217,6 @@ public final class UX {
         label5.setLabelFor(outPathTF);
         label7.setLabelFor(keyAliasCB);
         label8.setLabelFor(keyPassPF);
-
-        fixFontStyle();
-    }
-
-    /**
-     * 优化风格
-     */
-    private void fixFontStyle() {
-        FontUIResource defaultFont = new FontUIResource(Font.SANS_SERIF, Font.PLAIN, 18);
-        setComponentFont(topPanel, defaultFont);
-
-        int iconSize = 32;
-        // 选择器的字体
-        UIManager.put("FileChooser.listFont", new Font(Font.SERIF, Font.PLAIN, 26));
-        // 设置文件选择器的文件图标大小
-        updateIconSize("FileView.directoryIcon", iconSize);
-        updateIconSize("FileView.fileIcon", iconSize);
-        updateIconSize("FileChooser.upFolderIcon", iconSize);
-        updateIconSize("FileChooser.homeFolderIcon", iconSize);
-        updateIconSize("FileChooser.newFolderIcon", iconSize);
-        updateIconSize("FileChooser.listViewIcon", iconSize);
-        updateIconSize("FileChooser.detailsViewIcon", iconSize);
-    }
-
-    private static void updateIconSize(String iconName, int size) {
-        try {
-            UIManager.put(iconName, createScaledIcon(UIManager.getIcon(iconName), size, size));
-        } catch (RuntimeException exception) {
-            System.err.println("无法缩放图标 " + iconName + ": " + exception.getMessage());
-        }
-    }
-
-    private static Icon createScaledIcon(Icon originalIcon, int width, int height) {
-        if (originalIcon instanceof ImageIcon) {
-            Image image = ((ImageIcon) originalIcon).getImage();
-            Image scaledImage = image.getScaledInstance(width, height, Image.SCALE_SMOOTH);
-            return new ImageIcon(scaledImage);
-        }
-        return originalIcon;
-    }
-
-    private static void setComponentFont(Component component, Font font) {
-        component.setFont(font);
-        if (component instanceof Container) {
-            for (Component child : ((Container) component).getComponents()) {
-                setComponentFont(child, font);
-            }
-        }
     }
 
     /**
