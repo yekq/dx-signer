@@ -119,18 +119,22 @@ public final class FileChooserDialog extends JDialog {
     private final boolean choosingApk;
     private final CustomHiddenFileStore customHiddenFiles;
 
+    private final WindowStateStore states;
+    private final List<File> previousInputs;
     private File currentDirectory;
     private File selectedFile;
     private File recentUnencryptedApk;
 
     private FileChooserDialog(Window owner, File initialPath, String filterDescription,
                               Set<String> historyPathKeys, CustomHiddenFileStore customHiddenFiles,
-                              String... acceptedExtensions) {
+                              WindowStateStore states, List<File> previousInputs, String... acceptedExtensions) {
         super(owner, "选择文件", ModalityType.APPLICATION_MODAL);
         this.acceptedExtensions = normalizeExtensions(acceptedExtensions);
         this.historyPathKeys = historyPathKeys;
         this.choosingApk = this.acceptedExtensions.contains(".apk");
         this.customHiddenFiles = customHiddenFiles;
+        this.states = states;
+        this.previousInputs = previousInputs;
         initializeUi(filterDescription);
         navigateToInitialPath(initialPath);
     }
@@ -138,6 +142,13 @@ public final class FileChooserDialog extends JDialog {
     /** 打开文件选择器；取消时返回 {@code null}。 */
     public static File chooseFile(Component parent, File initialPath, String filterDescription,
                                   Set<String> historyPathKeys, String... acceptedExtensions) {
+        return chooseFile(parent, initialPath, filterDescription, historyPathKeys, null,
+                Collections.emptyList(), acceptedExtensions);
+    }
+
+    static File chooseFile(Component parent, File initialPath, String filterDescription,
+                           Set<String> historyPathKeys, WindowStateStore states,
+                           List<File> previousInputs, String... acceptedExtensions) {
         Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         CustomHiddenFileStore hiddenFiles;
         try {
@@ -148,7 +159,7 @@ public final class FileChooserDialog extends JDialog {
             return null;
         }
         FileChooserDialog dialog = new FileChooserDialog(
-                owner, initialPath, filterDescription, historyPathKeys, hiddenFiles, acceptedExtensions);
+                owner, initialPath, filterDescription, historyPathKeys, hiddenFiles, states, previousInputs, acceptedExtensions);
         dialog.setVisible(true);
         return dialog.selectedFile;
     }
@@ -215,7 +226,78 @@ public final class FileChooserDialog extends JDialog {
         buttons.add(refreshButton);
         panel.add(buttons, BorderLayout.WEST);
         panel.add(addressField, BorderLayout.CENTER);
+        if (choosingApk) {
+            JButton recent = menuButton("最近目录");
+            recent.setToolTipText("从最近使用过的安装包目录中选择");
+            recent.addActionListener(event -> showDirectories(recent));
+            panel.add(recent, BorderLayout.EAST);
+        }
         return panel;
+    }
+
+    /** 在后台检查历史目录，避免断开的网络盘阻塞窗口。 */
+    private void showDirectories(JButton button) {
+        List<File> saved = states == null ? Collections.emptyList() : states.recentDirectories();
+        button.setEnabled(false);
+        new javax.swing.SwingWorker<List<File>, Void>() {
+            @Override
+            protected List<File> doInBackground() {
+                return usableDirectories(saved, previousInputs);
+            }
+
+            @Override
+            protected void done() {
+                button.setEnabled(true);
+                if (!button.isShowing()) return;
+                JPopupMenu menu = new JPopupMenu();
+                try {
+                    for (File path : get()) {
+                        JMenuItem item = new JMenuItem(path.getPath(), icon(Symbol.FOLDER));
+                        item.setToolTipText(path.getPath());
+                        item.addActionListener(event -> {
+                            if (path.isDirectory()) {
+                                loadDirectory(path);
+                                rememberDirectory(path);
+                            } else {
+                                showPathError("目录已不可用，请重新选择");
+                            }
+                        });
+                        menu.add(item);
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    showPathError("读取历史路径失败，请手动输入目录");
+                    return;
+                }
+                if (menu.getComponentCount() == 0) {
+                    menu.add("暂无可用的历史目录").setEnabled(false);
+                }
+                int width = Math.min(getWidth() - 42, menu.getPreferredSize().width);
+                menu.setPopupSize(width, menu.getPreferredSize().height);
+                menu.show(button, button.getWidth() - width, button.getHeight());
+            }
+        }.execute();
+    }
+
+    static List<File> usableDirectories(List<File> saved, List<File> inputs) {
+        Set<File> candidates = new java.util.LinkedHashSet<>(saved);
+        for (File input : inputs) {
+            if (input.isAbsolute()) candidates.add(input.getParentFile());
+        }
+        List<File> result = new ArrayList<>();
+        for (File directory : candidates) {
+            if (directory != null && directory.isDirectory() && directory.canRead()) {
+                result.add(directory);
+                if (result.size() == 12) break;
+            }
+        }
+        return result;
+    }
+
+    private void rememberDirectory(File path) {
+        if (choosingApk && states != null) states.rememberDirectory(path);
     }
 
     private JButton createToolbarButton(Icon icon, String tooltip, Runnable action) {
@@ -363,6 +445,7 @@ public final class FileChooserDialog extends JDialog {
             showPathError("路径不存在: " + rawPath);
         } else if (target.isDirectory()) {
             loadDirectory(target);
+            rememberDirectory(target);
         } else if (accepts(target) && !shouldHideHistoryApk(target) && !shouldHideCustomFile(target)) {
             loadDirectory(target.getParentFile());
             selectFile(target);
@@ -532,6 +615,7 @@ public final class FileChooserDialog extends JDialog {
         File file = tableModel.getFile(fileTable.convertRowIndexToModel(viewRow));
         if (file.isDirectory()) {
             loadDirectory(file);
+            rememberDirectory(file);
         } else {
             approveSelection();
         }
@@ -549,6 +633,7 @@ public final class FileChooserDialog extends JDialog {
         } else if (shouldHideHistoryApk(candidate)) {
             showPathError("该 APK 已在签名历史中，请取消勾选隐藏选项后选择");
         } else if (candidate.isFile() && accepts(candidate)) {
+            rememberDirectory(candidate.getAbsoluteFile().getParentFile());
             selectedFile = candidate;
             dispose();
         } else {

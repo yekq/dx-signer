@@ -61,7 +61,14 @@ java -jar dx-signer.jar
 当前目录最新的未加固 APK 带有浅黄色底和文字标识。历史列表会按原文件名显示签名类型，
 并用颜色区分不同项目。旧历史没有项目名时显示为“未记录”。
 
-可修改 `window-state.json` 的 `theme` 对象调整 GUI 颜色，重启后生效。
+### 目录、筛选和主题
+
+- 「选择安装包」右侧的「最近目录」从最近打开的目录和历史安装包的输入目录中去重筛选，最多显示 12 个可读目录。选目录只更新路径和文件列表，确认安装包后才进入原签名流程。密钥库、渠道清单不参与记录。
+- 签名历史勾选「按类型分组」后，项目右侧显示该项目的签名类型和数量。选择类型筛选右侧记录，隐藏分组后恢复当前项目全部记录。点击「文件名」「时间」或相应表头切换升降序，默认时间倒序。
+- 在主窗口的「主题」菜单选择 IDEA 明亮、Darcula 暗黑、午夜蓝、青竹护眼或暖纸护眼，立即更新主窗口和历史窗口。「默认 / 自定义」恢复原有配色。
+- window-state.json 中 apkDirectories 按最近使用顺序保存安装包目录，默认空数组。historyTypesVisible 默认关闭，themePreset 未指定或无法识别时使用 DEFAULT。目录名仅保存在本机，分享工具时不要附带状态文件。
+
+可修改 window-state.json 的 theme 对象调整默认主题颜色，重启后生效。
 颜色采用 `#RRGGBB` 格式；缺失或无效的颜色值会使用默认值。
 旧版自动写入的九个颜色值全部等于旧默认值时，界面使用新版默认配色，保留项目颜色。只要其中一项自定义，就按原配置读取。
 
@@ -85,7 +92,7 @@ java -jar dx-signer.jar
 ```
 
 ```powershell
-java -jar signer/build/libs/dx-signer.jar -path D:\CodeWorkSpace\tools
+java -jar signer/build/libs/dx-signer.jar -path D:\tools
 ```
 
 ## 命令行界面
@@ -101,18 +108,18 @@ java -jar dx-signer.jar sign [--option value]+
 
 支持的`option`如下
 
-| option       | type   | 必须  | 描述                                                             |
-| :----------- | :----- | :---: | ---------------------------------------------------------------- |
+| option       | type   | 必须  | 描述                                             |
+| :----------- | :----- | :---: | ------------------------------------------------ |
 | config       | Path   |       | 多项目 JSON 数组配置文件，兼容旧 Properties 格式 |
-| projectName  | String |       | 指定项目名称，auto 表示根据输入 APK 包名匹配 |
-| in           | Path   |  是   | 输入文件apk、aab                                                 |
-| out          | Path   |  是   | 输出文件或文件夹                                                 |
-| ks           | Path   |  是   | Keystore位置                                                     |
-| ks-pass      | String |       | Keystore密码, 默认android                                        |
-| ks-key-alias | String |       | alias，默认第一个                                                |
-| key-pass     | String |       | alias密码，默认与ks-pass相同                                     |
-| channel-list | Path   |       | 渠道清单，格式见 多渠道                                          |
-| in-filename  | String |       | 多渠道模式下，指定输入文件名                                     |
+| projectName  | String |       | 指定项目名称，auto 表示根据输入 APK 包名匹配     |
+| in           | Path   |  是   | 输入文件apk、aab                                 |
+| out          | Path   |  是   | 输出文件或文件夹                                 |
+| ks           | Path   |  是   | Keystore位置                                     |
+| ks-pass      | String |       | Keystore密码, 默认android                        |
+| ks-key-alias | String |       | alias，默认第一个                                |
+| key-pass     | String |       | alias密码，默认与ks-pass相同                     |
+| channel-list | Path   |       | 渠道清单，格式见 多渠道                          |
+| in-filename  | String |       | 多渠道模式下，指定输入文件名                     |
 
     当指定渠道清单时，工具进入多渠道模式，out参数需要指向一个存在的目录。
     config可以视作option的集合， 其避免命令行过长。

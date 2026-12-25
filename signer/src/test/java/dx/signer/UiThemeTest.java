@@ -45,6 +45,18 @@ public final class UiThemeTest {
                 || !new Color(0xAB5432).equals(((java.util.Map<?, ?>) projectColors).get("测试项目"))) {
             throw new AssertionError("项目颜色未按配置生效");
         }
+        for (UiTheme.Preset preset : UiTheme.Preset.values()) {
+            UiTheme.apply(state.themeSettings(), preset);
+            if (com.formdev.flatlaf.FlatLaf.isLafDark() != preset.dark) {
+                throw new AssertionError("主题明暗错误：" + preset);
+            }
+        }
+        UiTheme.apply(state.themeSettings());
+        assertColor("Signer.accent", new Color(0x123456));
+        state.setPreset("DARCULA");
+        state.setTypesVisible(true);
+        state.rememberDirectory(stateFile.getParent().toFile());
+        state.rememberDirectory(stateFile.getParent().toFile());
         state.flush();
 
         boolean saved = false;
@@ -56,7 +68,10 @@ public final class UiThemeTest {
             }
             JSONObject reloaded = new JSONObject(savedText);
             if (reloaded.has("theme") && "keep-me-too".equals(reloaded.optString("customRoot"))) {
-                saved = "keep-me".equals(reloaded.getJSONObject("theme").optString("custom"));
+                saved = "keep-me".equals(reloaded.getJSONObject("theme").optString("custom"))
+                        && "DARCULA".equals(reloaded.optString("themePreset"))
+                        && reloaded.optBoolean("historyTypesVisible")
+                        && reloaded.has("apkDirectories") && reloaded.getJSONArray("apkDirectories").length() == 1;
                 if (saved) {
                     break;
                 }

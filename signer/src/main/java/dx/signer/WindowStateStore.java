@@ -1,6 +1,10 @@
 package dx.signer;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 import java.awt.Dimension;
 import java.awt.Frame;
@@ -92,6 +96,52 @@ final class WindowStateStore {
     synchronized JSONObject themeSettings() {
         JSONObject theme = settings.optJSONObject("theme");
         return theme == null ? new JSONObject() : new JSONObject(theme.toString());
+    }
+
+    synchronized String preset() {
+        return settings.optString("themePreset", "DEFAULT");
+    }
+
+    synchronized void setPreset(String name) {
+        settings.put("themePreset", name);
+        flush();
+    }
+
+    synchronized boolean typesVisible() {
+        return settings.optBoolean("historyTypesVisible", false);
+    }
+
+    synchronized void setTypesVisible(boolean visible) {
+        settings.put("historyTypesVisible", visible);
+        flush();
+    }
+
+    synchronized List<File> recentDirectories() {
+        List<File> result = new ArrayList<>();
+        JSONArray paths = settings.optJSONArray("apkDirectories");
+        if (paths != null) {
+            for (int i = 0; i < paths.length() && result.size() < 12; i++) {
+                File path = new File(paths.optString(i, ""));
+                if (path.isAbsolute() && !result.contains(path)) {
+                    result.add(path);
+                }
+            }
+        }
+        return result;
+    }
+
+    synchronized void rememberDirectory(File directory) {
+        if (directory == null || !directory.isDirectory()) {
+            return;
+        }
+        File normalized = directory.toPath().toAbsolutePath().normalize().toFile();
+        List<File> paths = recentDirectories();
+        paths.remove(normalized);
+        paths.add(0, normalized);
+        JSONArray values = new JSONArray();
+        paths.stream().limit(12).forEach(path -> values.put(path.getPath()));
+        settings.put("apkDirectories", values);
+        flush();
     }
 
     private synchronized void remember(Window window, String key) {

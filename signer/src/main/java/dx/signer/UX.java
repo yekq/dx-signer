@@ -112,6 +112,8 @@ public final class UX {
     private SignerConfigBean activeProject;
     private final JComboBox<String> projectSelector = new JComboBox<>();
     private final JLabel projectStatus = new JLabel("请选择 APK 或指定项目");
+    private WindowStateStore states;
+    private UiTheme.Preset preset = UiTheme.Preset.DEFAULT;
     private SigningHistoryWindow historyWindow;
     private boolean signingBusy;
 
@@ -155,12 +157,14 @@ public final class UX {
         WindowStateStore states = null;
         try {
             states = new WindowStateStore(getHistoryPath().resolveSibling("window-state.json"));
-            UiTheme.apply(states.themeSettings());
+            UiTheme.apply(states.themeSettings(), UiTheme.Preset.from(states.preset()));
         } catch (IOException exception) {
             System.err.println("读取窗口布局失败: " + exception.getMessage());
             UiTheme.apply(null);
         }
         UX ux = new UX();
+        ux.states = states;
+        if (states != null) ux.preset = UiTheme.Preset.from(states.preset());
         JFrame frame = new JFrame("应用签名" + (applicationRoot.isEmpty() ? "" : " · " + applicationRoot));
         frame.setIconImages(Arrays.asList(iconImage(16), iconImage(32), iconImage(48), iconImage(128)));
         frame.setMinimumSize(new Dimension(500, 420));
@@ -219,7 +223,13 @@ public final class UX {
         topPanel.removeAll();
         topPanel.setLayout(new BorderLayout());
         topPanel.setBorder(null);
-        topPanel.add(header("应用签名", Symbol.PEN, history), BorderLayout.NORTH);
+        JPanel tools = panel(new BorderLayout(8, 0));
+        JButton themes = menuButton("主题");
+        themes.setToolTipText(preset.title);
+        themes.addActionListener(event -> showThemes(themes));
+        tools.add(themes, BorderLayout.WEST);
+        tools.add(history, BorderLayout.EAST);
+        topPanel.add(header("应用签名", Symbol.PEN, tools), BorderLayout.NORTH);
 
         JPanel forms = panel(null);
         forms.setLayout(new BoxLayout(forms, BoxLayout.Y_AXIS));
@@ -238,19 +248,40 @@ public final class UX {
         body.add(logCard(), BorderLayout.CENTER);
         JScrollPane scroll = new JScrollPane(body, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        scroll.getViewport().setBackground(color("background"));
-        scroll.setBorder(null);
+        themed(scroll.getViewport(), () -> scroll.getViewport().setBackground(color("background")));
+        scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(28);
         topPanel.add(scroll, BorderLayout.CENTER);
         topPanel.add(actions(), BorderLayout.SOUTH);
         return topPanel;
     }
 
+    private void showThemes(JButton button) {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        for (UiTheme.Preset option : UiTheme.Preset.values()) {
+            javax.swing.JRadioButtonMenuItem item = new javax.swing.JRadioButtonMenuItem(option.title, option == preset);
+            item.addActionListener(event -> {
+                if (option == preset) return;
+                preset = option;
+                UiTheme.apply(states == null ? null : states.themeSettings(), option);
+                if (states != null) states.setPreset(option.name());
+                button.setToolTipText(option.title);
+                JFrame frame = (JFrame) SwingUtilities.getWindowAncestor(topPanel);
+                SwingUtilities.updateComponentTreeUI(frame);
+                ((DefaultCaret) loggingTA.getCaret()).setUpdatePolicy(DefaultCaret.ALWAYS_UPDATE);
+                frame.setIconImages(Arrays.asList(iconImage(16), iconImage(32), iconImage(48), iconImage(128)));
+                if (historyWindow != null) historyWindow.refreshTheme();
+            });
+            menu.add(item);
+        }
+        menu.show(button, button.getWidth() - menu.getPreferredSize().width, button.getHeight());
+    }
+
     private JPanel packageCard() {
         JPanel box = card(new BorderLayout(0, 12));
         box.add(section("安装包", Symbol.BOX), BorderLayout.NORTH);
         JPanel fields = panel(new GridLayout(0, 1, 0, 10));
-        projectStatus.setForeground(color("muted"));
+        themed(projectStatus, () -> projectStatus.setForeground(color("muted")));
         projectStatus.setFont(projectStatus.getFont().deriveFont(13f));
         projectStatus.setToolTipText(projectStatus.getText());
         projectStatus.addPropertyChangeListener("text", event -> projectStatus.setToolTipText(projectStatus.getText()));
@@ -320,9 +351,9 @@ public final class UX {
         v1SigningEnabledCheckBox.setToolTipText("AAB 需保留 V1，并关闭 V3 和 V4");
         v2SigningEnabledCheckBox.setToolTipText("多渠道打包需要启用 V2");
         JPanel row = field("签名方案", schemes, null);
-        row.setBorder(BorderFactory.createCompoundBorder(
+        themed(row, () -> row.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, color("border")),
-                BorderFactory.createEmptyBorder(9, 0, 0, 0)));
+                BorderFactory.createEmptyBorder(9, 0, 0, 0))));
         fields.add(row, BorderLayout.SOUTH);
         box.add(fields, BorderLayout.CENTER);
         return box;
@@ -367,10 +398,10 @@ public final class UX {
     private JPanel logCard() {
         JPanel box = card(new BorderLayout(0, 10));
         box.add(section("运行日志", Symbol.LOG), BorderLayout.NORTH);
-        loggingTA.setForeground(color("muted"));
+        themed(loggingTA, () -> loggingTA.setForeground(color("muted")));
         loggingTA.setFont(loggingTA.getFont().deriveFont(13f));
         JScrollPane log = new JScrollPane(loggingTA);
-        log.setBorder(null);
+        log.setBorder(BorderFactory.createEmptyBorder());
         log.setPreferredSize(new Dimension(0, 76));
         box.add(log, BorderLayout.CENTER);
         return box;
@@ -379,12 +410,14 @@ public final class UX {
     private JPanel actions() {
         JPanel bar = panel(new BorderLayout(12, 0));
         bar.setOpaque(true);
-        bar.setBackground(color("surface"));
-        bar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, color("border")),
-                BorderFactory.createEmptyBorder(12, 22, 12, 22)));
+        themed(bar, () -> {
+            bar.setBackground(color("surface"));
+            bar.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, color("border")),
+                    BorderFactory.createEmptyBorder(12, 22, 12, 22)));
+        });
         JLabel status = label("就绪", 14, false, "muted");
-        status.setIcon(icon(Symbol.DOT, color("success")));
+        themed(status, () -> status.setIcon(icon(Symbol.DOT, color(signingBusy ? "accent" : "success"))));
         progressBar1.setString("就绪");
         progressBar1.setStringPainted(false);
         progressBar1.setPreferredSize(new Dimension(0, 4));
@@ -397,8 +430,10 @@ public final class UX {
         progress.add(progressBar1, BorderLayout.SOUTH);
         bar.add(progress, BorderLayout.CENTER);
         signBtn.setText("开始签名");
-        primary(signBtn);
-        signBtn.setIcon(icon(Symbol.PEN, signBtn.getForeground()));
+        themed(signBtn, () -> {
+            primary(signBtn);
+            signBtn.setIcon(icon(Symbol.PEN, signBtn.getForeground()));
+        });
         signBtn.setPreferredSize(new Dimension(150, 42));
         bar.add(signBtn, BorderLayout.EAST);
         return bar;
@@ -512,8 +547,14 @@ public final class UX {
         Set<String> historyApkPaths = signingHistoryStore == null
                 ? Collections.emptySet()
                 : signingHistoryStore.historyApkPathKeys();
+        List<File> previousInputs = new ArrayList<>();
+        if (pathField == inPathTF && signingHistoryStore != null) {
+            for (SigningHistoryStore.Record record : signingHistoryStore.records()) {
+                previousInputs.add(new File(record.path()));
+            }
+        }
         return FileChooserDialog.chooseFile(
-                parent, initialPath, description, historyApkPaths, extensions);
+                parent, initialPath, description, historyApkPaths, states, previousInputs, extensions);
     }
 
     private void showChooseAppFileDialog() {

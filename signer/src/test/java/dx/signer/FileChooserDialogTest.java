@@ -67,6 +67,10 @@ public final class FileChooserDialogTest {
             assertEquals(oldPlain.toFile(), FileChooserDialog.findRecentUnencryptedApk(
                     candidates, historyPaths));
             verifyIndependentFilters(directory, newPlain, bundle);
+            List<File> recent = FileChooserDialog.usableDirectories(
+                    Arrays.asList(directory.resolve("失效目录").toFile(), directory.toFile(), bundle.toFile()),
+                    Arrays.asList(oldPlain.toFile(), newPlain.toFile(), directory.getParent().resolve("历史.aab").toFile()));
+            assertTrue(recent.equals(Arrays.asList(directory.toFile(), directory.getParent().toFile())));
             System.out.println("APK 选择器测试通过：历史筛选、自定义隐藏筛选、未加固命名与最近创建时间");
         } finally {
             for (Path file : files) {

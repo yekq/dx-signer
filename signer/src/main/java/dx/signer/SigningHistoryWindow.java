@@ -1,6 +1,11 @@
 package dx.signer;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JList;
+import javax.swing.ListSelectionModel;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -78,7 +83,13 @@ final class SigningHistoryWindow extends JDialog {
     private final JLabel successLabel = label("", 14, true, "success");
     private final JLabel failureLabel = label("", 14, true, "failure");
     private final SigningHistoryProjectFilter projectFilter =
-            new SigningHistoryProjectFilter(this::applyProjectFilter);
+            new SigningHistoryProjectFilter(this::refreshTypes);
+    private final JCheckBox showTypes = new JCheckBox("按类型分组");
+    private final JList<String> typeList = new JList<>();
+    private final Map<String, Integer> typeCounts = new java.util.TreeMap<>();
+    private boolean updatingTypes;
+    private final JButton byFile = new JButton();
+    private final JButton byTime = new JButton();
     private final int[] contentWidths = new int[]{180, 110, 85, 180, 70};
     private Map<String, Color> projectColors = Collections.emptyMap();
 
@@ -86,29 +97,60 @@ final class SigningHistoryWindow extends JDialog {
         super(owner, "签名历史", false);
         setDefaultCloseOperation(HIDE_ON_CLOSE);
         setResizable(true);
-        setMinimumSize(new Dimension(420, 280));
         Color surface = themeColor("Signer.surface", table.getBackground());
         Color foreground = themeColor("Signer.foreground", table.getForeground());
         JPanel content = new JPanel(new BorderLayout());
         JPanel counts = panel(new FlowLayout(FlowLayout.RIGHT, 16, 8));
         successLabel.setIcon(icon(Symbol.CHECK, color("success")));
         failureLabel.setIcon(icon(Symbol.FAIL, color("failure")));
+        showTypes.setSelected(states != null && states.typesVisible());
+        showTypes.setOpaque(false);
+        counts.add(showTypes);
         counts.add(successLabel);
         counts.add(failureLabel);
         content.add(header("签名历史", Symbol.HISTORY, counts), BorderLayout.NORTH);
         JPanel results = card(new BorderLayout(0, 12));
         results.setBorder(BorderFactory.createEmptyBorder(15, 14, 12, 14));
         summaryLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-        results.add(summaryLabel, BorderLayout.NORTH);
-        scrollPane.setBorder(null);
+        JPanel toolbar = panel(new BorderLayout());
+        toolbar.add(summaryLabel, BorderLayout.CENTER);
+        JPanel sorting = panel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        sorting.add(byFile);
+        sorting.add(byTime);
+        byFile.addActionListener(event -> sorter.toggleSortOrder(0));
+        byTime.addActionListener(event -> sorter.toggleSortOrder(3));
+        sorter.addRowSorterListener(event -> {
+            if (event.getType() == javax.swing.event.RowSorterEvent.Type.SORT_ORDER_CHANGED) {
+                updateSortButtons();
+            }
+        });
+        toolbar.add(sorting, BorderLayout.EAST);
+        results.add(toolbar, BorderLayout.NORTH);
+        scrollPane.setBorder(BorderFactory.createEmptyBorder());
         results.add(scrollPane, BorderLayout.CENTER);
         results.setMinimumSize(new Dimension(208, 0));
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, projectFilter, results);
+        JPanel filters = panel(new BorderLayout(10, 0));
+        filters.add(projectFilter, BorderLayout.CENTER);
+        JPanel types = typePanel();
+        types.setVisible(showTypes.isSelected());
+        filters.add(types, BorderLayout.EAST);
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, filters, results);
         splitPane.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
         splitPane.setDividerSize(12);
         splitPane.setResizeWeight(0);
-        splitPane.setDividerLocation(188);
-        projectFilter.setMinimumSize(new Dimension(120, 0));
+        int extra = types.getPreferredSize().width + 10;
+        filters.setMinimumSize(new Dimension(showTypes.isSelected() ? 110 + extra : 110, 0));
+        splitPane.setDividerLocation(188 + (showTypes.isSelected() ? extra : 0));
+        showTypes.addActionListener(event -> {
+            boolean visible = showTypes.isSelected();
+            types.setVisible(visible);
+            filters.setMinimumSize(new Dimension(visible ? 110 + extra : 110, 0));
+            splitPane.setDividerLocation(Math.max(126, splitPane.getDividerLocation() + (visible ? extra : -extra)));
+            if (states != null) states.setTypesVisible(visible);
+            refreshTypes();
+            splitPane.revalidate();
+        });
+        setMinimumSize(new Dimension(640, 320));
         content.add(splitPane, BorderLayout.CENTER);
         setContentPane(content);
         table.setBackground(surface);
@@ -123,6 +165,7 @@ final class SigningHistoryWindow extends JDialog {
         table.getTableHeader().setReorderingAllowed(false);
         table.setDefaultRenderer(String.class, new HistoryCellRenderer());
         table.setDefaultRenderer(Date.class, new HistoryCellRenderer());
+        sorter.setMaxSortKeys(1);
         sorter.setSortKeys(Collections.singletonList(new RowSorter.SortKey(3, SortOrder.DESCENDING)));
         table.setRowSorter(sorter);
         scrollPane.getViewport().addComponentListener(new ComponentAdapter() {
@@ -141,6 +184,15 @@ final class SigningHistoryWindow extends JDialog {
         }
     }
 
+    void refreshTheme() {
+        SwingUtilities.updateComponentTreeUI(this);
+        successLabel.setIcon(icon(Symbol.CHECK, color("success")));
+        failureLabel.setIcon(icon(Symbol.FAIL, color("failure")));
+        projectColors = createProjectColors(model.records, isDark(table.getBackground()));
+        projectFilter.setRecords(model.records, projectColors);
+        repaint();
+    }
+
     void showHistory() {
         setVisible(true);
         toFront();
@@ -157,6 +209,68 @@ final class SigningHistoryWindow extends JDialog {
         projectColors = createProjectColors(snapshot, isDark(table.getBackground()));
         model.fireTableDataChanged();
         projectFilter.setRecords(snapshot, projectColors);
+        refreshTypes();
+    }
+
+    private JPanel typePanel() {
+        JPanel types = card(new BorderLayout());
+        types.setBorder(BorderFactory.createEmptyBorder(14, 8, 12, 8));
+        types.setPreferredSize(new Dimension(150, 0));
+        JLabel title = label("签名类型", 14, true, "foreground");
+        title.setBorder(BorderFactory.createEmptyBorder(0, 10, 12, 10));
+        types.add(title, BorderLayout.NORTH);
+        typeList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        typeList.setFixedCellHeight(42);
+        typeList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focused) {
+                String name = String.valueOf(value);
+                super.getListCellRendererComponent(list, name + "（" + typeCounts.get(name) + "）",
+                        index, selected, focused);
+                setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 4));
+                setFont(list.getFont().deriveFont(selected ? Font.BOLD : Font.PLAIN));
+                if (selected) setForeground(color("accent"));
+                return this;
+            }
+        });
+        typeList.addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting() && !updatingTypes) applyProjectFilter();
+        });
+        JScrollPane scroll = new JScrollPane(typeList);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        types.add(scroll, BorderLayout.CENTER);
+        return types;
+    }
+
+    private void updateSortButtons() {
+        RowSorter.SortKey key = sorter.getSortKeys().isEmpty() ? null : sorter.getSortKeys().get(0);
+        String arrow = key != null && key.getSortOrder() == SortOrder.ASCENDING ? " ↑" : " ↓";
+        byFile.setText("文件名" + (key != null && key.getColumn() == 0 ? arrow : ""));
+        byTime.setText("时间" + (key != null && key.getColumn() == 3 ? arrow : ""));
+    }
+
+    /** 当前项目决定可选类型，刷新后只保留该项目内仍有效的选择。 */
+    private void refreshTypes() {
+        String previous = typeList.getSelectedValue();
+        updatingTypes = true;
+        try {
+            typeCounts.clear();
+            int total = 0;
+            for (SigningHistoryStore.Record record : model.records) {
+                if (projectFilter.matches(record)) {
+                    total++;
+                    typeCounts.merge(SigningHistoryStore.signingTypeForFileName(record.fileName()), 1, Integer::sum);
+                }
+            }
+            List<String> items = new ArrayList<>(typeCounts.keySet());
+            items.add(0, "全部类型");
+            typeCounts.put("全部类型", total);
+            typeList.setListData(items.toArray(new String[0]));
+            typeList.setSelectedIndex(showTypes.isSelected() ? Math.max(0, items.indexOf(previous)) : 0);
+        } finally {
+            updatingTypes = false;
+        }
         applyProjectFilter();
     }
 
@@ -165,7 +279,9 @@ final class SigningHistoryWindow extends JDialog {
         sorter.setRowFilter(new RowFilter<HistoryTableModel, Integer>() {
             @Override
             public boolean include(Entry<? extends HistoryTableModel, ? extends Integer> entry) {
-                return projectFilter.matches(model.records.get(entry.getIdentifier()));
+                SigningHistoryStore.Record record = model.records.get(entry.getIdentifier());
+                return projectFilter.matches(record) && (!showTypes.isSelected() || typeList.getSelectedIndex() <= 0
+                        || SigningHistoryStore.signingTypeForFileName(record.fileName()).equals(typeList.getSelectedValue()));
             }
         });
         table.clearSelection();
@@ -176,7 +292,9 @@ final class SigningHistoryWindow extends JDialog {
                 successful++;
             }
         }
-        summaryLabel.setText(projectFilter.selectedGroupLabel() + "   ·   " + total + " 条记录");
+        String type = showTypes.isSelected() && typeList.getSelectedIndex() > 0
+                ? "  /  " + typeList.getSelectedValue() : "";
+        summaryLabel.setText(projectFilter.selectedGroupLabel() + type + "   ·   " + total + " 条记录");
         summaryLabel.setToolTipText(summaryLabel.getText());
         successLabel.setText("成功  " + successful);
         failureLabel.setText("失败  " + (total - successful));

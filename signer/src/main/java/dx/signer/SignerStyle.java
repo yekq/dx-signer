@@ -33,6 +33,12 @@ final class SignerStyle {
         return value == null ? Color.DARK_GRAY : value;
     }
 
+    /** 在 Swing 更换外观后恢复业务控件自己的颜色和边框。 */
+    static void themed(javax.swing.JComponent component, Runnable style) {
+        style.run();
+        component.addPropertyChangeListener("UI", event -> style.run());
+    }
+
     static JPanel panel(LayoutManager layout) {
         JPanel panel = new JPanel(layout);
         panel.setOpaque(false);
@@ -59,16 +65,18 @@ final class SignerStyle {
     static JLabel label(String text, int size, boolean bold, String tone) {
         JLabel label = new JLabel(text);
         label.setFont(label.getFont().deriveFont(bold ? Font.BOLD : Font.PLAIN, (float) size));
-        label.setForeground(color(tone));
+        themed(label, () -> label.setForeground(color(tone)));
         return label;
     }
 
     static JPanel header(String text, Symbol symbol, Component action) {
         JPanel bar = new JPanel(new BorderLayout(14, 0));
-        bar.setBackground(color("surface"));
-        bar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, color("border")),
-                BorderFactory.createEmptyBorder(14, 22, 14, 22)));
+        themed(bar, () -> {
+            bar.setBackground(color("surface"));
+            bar.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, color("border")),
+                    BorderFactory.createEmptyBorder(14, 22, 14, 22)));
+        });
         JLabel title = label(text, 21, true, "foreground");
         title.setIcon(new Glyph(symbol, 38, Color.WHITE, true));
         title.setIconTextGap(12);
@@ -77,6 +85,13 @@ final class SignerStyle {
             bar.add(action, BorderLayout.EAST);
         }
         return bar;
+    }
+
+    static JButton menuButton(String title) {
+        JButton button = new JButton(title, icon(Symbol.DOWN));
+        button.setHorizontalTextPosition(JButton.LEFT);
+        button.setIconTextGap(6);
+        return button;
     }
 
     static void primary(JButton button) {
@@ -104,10 +119,10 @@ final class SignerStyle {
         return g;
     }
 
-    enum Symbol { PEN, BOX, KEY, LOG, HISTORY, FOLDER, UP, HOME, REFRESH, CHECK, FAIL, DOT }
+    enum Symbol { PEN, BOX, KEY, LOG, HISTORY, FOLDER, UP, DOWN, HOME, REFRESH, CHECK, FAIL, DOT }
 
     static Icon icon(Symbol shape) {
-        return new Glyph(shape, 19, color("accent"), false);
+        return new Glyph(shape, 19, null, false);
     }
 
     static Icon icon(Symbol shape, Color color) {
@@ -142,7 +157,7 @@ final class SignerStyle {
                 g.translate(4, 4);
                 g.scale(2.0 / 3, 2.0 / 3);
             }
-            g.setColor(ink);
+            g.setColor(ink == null ? color("accent") : ink);
             g.setStroke(new BasicStroke(1.85f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             switch (symbol) {
                 case PEN:
@@ -178,6 +193,9 @@ final class SignerStyle {
                 case FOLDER:
                     g.drawPolygon(new int[]{2, 9, 11, 22, 22, 2}, new int[]{5, 5, 7, 7, 20, 20}, 6);
                     g.drawLine(2, 10, 22, 10);
+                    break;
+                case DOWN:
+                    g.drawPolyline(new int[]{6, 12, 18}, new int[]{9, 15, 9}, 3);
                     break;
                 case UP:
                     g.drawPolyline(new int[]{4, 12, 20}, new int[]{12, 4, 12}, 3);
